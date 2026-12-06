@@ -56,7 +56,11 @@ class GroqAnalyzer:
         payload = {
             "model": self.model,
             "temperature": 0.4,
-            "max_tokens": 250,
+            # gpt-oss is a reasoning model: its hidden reasoning counts toward this
+            # budget, so leave room for it. Length is enforced by limit_words anyway.
+            "max_completion_tokens": 1500,
+            "reasoning_effort": "low",
+            "include_reasoning": False,
             "messages": [
                 {"role": "system", "content": PROMPT},
                 {"role": "user", "content": build_user_message(texts)},

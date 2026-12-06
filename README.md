@@ -22,7 +22,7 @@ A logged-in user submits 10 texts (150-250 words each) and gets back one AI anal
 | API | FastAPI (Python 3.12) | Validation and Swagger come from the same type hints, so docs cannot drift from code |
 | DB | PostgreSQL (Neon free tier) via SQLAlchemy 2; SQLite for local dev | Relational data with real foreign keys and check constraints |
 | Auth | bcrypt + JWT in an `httpOnly` cookie | Stateless, and the token is unreadable from JavaScript |
-| AI | Groq, `llama-3.3-70b-versatile` | Free tier, OpenAI-compatible API, so one `httpx` call and no SDK |
+| AI | Groq, `openai/gpt-oss-120b` | Free tier, OpenAI-compatible API, so one `httpx` call and no SDK |
 | UI | One static page, vanilla JS, no build step | 3 files the API serves itself, so one deploy and no CORS |
 | Hosting | Vercel (auto-detects the FastAPI `app` in `app/main.py`, no config file) | Deploys on every push, no idle sleep; Docker image also provided for any other host |
 
@@ -73,7 +73,7 @@ All secrets come from the environment; `.env` is git-ignored and [`.env.example`
 | `DATABASE_URL` | prod | Postgres URL (`postgres://` or `postgresql://` both work). Empty means local SQLite |
 | `LLM_PROVIDER` | no | `groq` (default) or `fake` |
 | `GROQ_API_KEY` | with `groq` | Groq key. Missing key returns `502`, not a crash |
-| `GROQ_MODEL` | no | Default `llama-3.3-70b-versatile` |
+| `GROQ_MODEL` | no | Default `openai/gpt-oss-120b` |
 | `COOKIE_SECURE` | prod | `true` behind HTTPS |
 | `SUBMISSIONS_PER_HOUR` | no | Per-user limit, default `10` |
 

@@ -37,7 +37,7 @@ def load_settings() -> Settings:
         jwt_secret=jwt_secret,
         llm_provider=os.getenv("LLM_PROVIDER", "groq"),
         groq_api_key=os.getenv("GROQ_API_KEY", ""),
-        groq_model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+        groq_model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
         cookie_secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
         submissions_per_hour=int(os.getenv("SUBMISSIONS_PER_HOUR", "10")),
     )
