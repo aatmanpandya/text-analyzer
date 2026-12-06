@@ -1,0 +1,7 @@
+.venv
+.env
+*.db
+tests
+.github
+Dockerfile
+.dockerignore

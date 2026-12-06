@@ -24,7 +24,7 @@ A logged-in user submits 10 texts (150-250 words each) and gets back one AI anal
 | Auth | bcrypt + JWT in an `httpOnly` cookie | Stateless, and the token is unreadable from JavaScript |
 | AI | Groq, `llama-3.3-70b-versatile` | Free tier, OpenAI-compatible API, so one `httpx` call and no SDK |
 | UI | One static page, vanilla JS, no build step | 3 files the API serves itself, so one deploy and no CORS |
-| Hosting | Render free web service (`render.yaml`) | Deploys from GitHub; Docker image also provided |
+| Hosting | Vercel, one Python function (`api/index.py`, `vercel.json`) | Deploys on every push, no idle sleep; Docker image also provided for any other host |
 
 Deliberately left out- a frontend framework, Alembic, Redis, a task queue. At this size each one adds a moving part without changing the result; section 6 says when each would come in.
 
@@ -187,15 +187,24 @@ app/
   static/          index.html, app.js, style.css, samples.json
 db/schema.sql      schema as plain SQL
 tests/             76 tests: auth, submissions, LLM client, word cap, schema drift
-render.yaml        Render deploy blueprint
+api/index.py       Vercel entry point
+vercel.json        routes every path to it, 60 s max duration
 Dockerfile
 ```
 
 ---
 
-## 8. Deploy (Render + Neon)
+## 8. Deploy (Vercel + Neon)
 
-1) Create a free Postgres on neon.tech and copy its connection string.
+1) Create a free Postgres on neon.tech and copy its connection string (the pooled one is fine).
 2) Get a free key at console.groq.com.
-3) On render.com: **New > Blueprint**, pick this repo. Render reads `render.yaml`, generates `JWT_SECRET`, and asks for `DATABASE_URL` and `GROQ_API_KEY`.
-4) Open the `.onrender.com` URL. The free tier sleeps after 15 minutes idle, so the first request can take about 30 s.
+3) On vercel.com: **Add New > Project**, import this repo, keep the defaults, and add the environment variables below before pressing **Deploy**.
+
+| Name | Value |
+|---|---|
+| `DATABASE_URL` | Neon connection string |
+| `GROQ_API_KEY` | Groq key |
+| `JWT_SECRET` | output of `python3 -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `COOKIE_SECURE` | `true` |
+
+Tables are created on the first request. Every push to `main` redeploys.
