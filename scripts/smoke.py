@@ -46,11 +46,14 @@ def main(base: str) -> None:
     words = len(analysis["analysis_text"].split())
     check(words <= 100 and words == analysis["word_count"], "analysis within 100 words", words)
     check(len(sub["items"]) == 10, "10 items stored")
-    print("     model:", analysis["model_used"])
+    print("     model:", analysis["model_used"], "| from_cache:", analysis["from_cache"])
     print("     analysis:", analysis["analysis_text"])
 
+    again = c.post("/submissions", json={"texts": samples})
+    check(again.status_code == 201 and again.json()["analysis"]["from_cache"], "identical resubmit reuses analysis (no AI call)")
+
     history = c.get("/submissions").json()
-    check(history["items"][0]["id"] == sub["id"], "newest submission first in history")
+    check(history["items"][0]["id"] == again.json()["id"], "newest submission first in history")
     check(c.get(f"/submissions/{sub['id']}").json()["id"] == sub["id"], "detail view")
 
     check(c.post("/auth/logout").status_code == 204, "logout")
