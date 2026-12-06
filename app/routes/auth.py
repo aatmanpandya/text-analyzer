@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import limits
 from app.config import settings
 from app.db import get_db
 from app.models import User
@@ -33,13 +34,19 @@ def _logged_in(response: Response, user: User) -> AuthResponse:
     "/signup",
     status_code=status.HTTP_201_CREATED,
     response_model=AuthResponse,
-    responses={409: {"model": ErrorOut, "description": "Email already registered"}},
+    responses={
+        409: {"model": ErrorOut, "description": "Email already registered"},
+        429: {"model": ErrorOut, "description": "Too many signups from this IP"},
+    },
 )
-def signup(body: Credentials, response: Response, db: Session = Depends(get_db)):
-    """Create an account and log in (sets the session cookie)."""
+def signup(body: Credentials, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Create an account and log in (sets the session cookie). Limited to 5 signups per IP per hour."""
+    ip = limits.client_ip(request)
+    limits.check_signup(db, ip)
     user = User(email=body.email, password_hash=hash_password(body.password))
     db.add(user)
     try:
+        limits.record(db, "signup", ip)  # flushes the user too, so a duplicate email fails here
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -50,15 +57,23 @@ def signup(body: Credentials, response: Response, db: Session = Depends(get_db))
 @router.post(
     "/login",
     response_model=AuthResponse,
-    responses={401: {"model": ErrorOut, "description": "Wrong email or password"}},
+    responses={
+        401: {"model": ErrorOut, "description": "Wrong email or password"},
+        429: {"model": ErrorOut, "description": "Too many failed logins for this IP or email"},
+    },
 )
-def login(body: Credentials, response: Response, db: Session = Depends(get_db)):
-    """Log in with email and password (sets the session cookie)."""
+def login(body: Credentials, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Log in with email and password (sets the session cookie).
+
+    After 10 failed attempts in 15 minutes, from one IP or for one email, further attempts get 429.
+    """
+    ip = limits.client_ip(request)
+    limits.check_login(db, ip, body.email)
     user = db.scalar(select(User).where(User.email == body.email))
-    if user is None:
-        verify_password(body.password, _DUMMY_HASH)
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong email or password")
-    if not verify_password(body.password, user.password_hash):
+    # Hashing a dummy for unknown emails keeps both failure paths equally slow.
+    ok = verify_password(body.password, user.password_hash if user else _DUMMY_HASH) and user is not None
+    if not ok:
+        limits.record_login_failure(db, ip, body.email)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong email or password")
     return _logged_in(response, user)
 

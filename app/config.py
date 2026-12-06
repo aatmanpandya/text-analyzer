@@ -25,6 +25,7 @@ class Settings:
     groq_model: str
     cookie_secure: bool
     submissions_per_hour: int
+    ai_calls_per_day: int
     token_hours: int = 24
 
 
@@ -40,6 +41,7 @@ def load_settings() -> Settings:
         groq_model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
         cookie_secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
         submissions_per_hour=int(os.getenv("SUBMISSIONS_PER_HOUR", "10")),
+        ai_calls_per_day=int(os.getenv("AI_CALLS_PER_DAY", "300")),
     )
 
 

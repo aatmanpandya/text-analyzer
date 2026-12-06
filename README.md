@@ -8,8 +8,8 @@ A logged-in user submits 10 texts (150-250 words each) and gets back one AI anal
 |---|---|
 | Live app | https://text-analyzer-beige.vercel.app |
 | Swagger / OpenAPI | https://text-analyzer-beige.vercel.app/docs (raw spec at `/openapi.json`) |
-| DB schema | [`db/schema.sql`](db/schema.sql) and the ER diagram in section 4 |
-| Tests | `pytest` (76 tests) running on SQLite and Postgres in [CI](.github/workflows/tests.yml) |
+| DB schema | [`db/schema.sql`](db/schema.sql), upgrades in [`db/migrations/`](db/migrations), ER diagram in section 4 |
+| Tests | `pytest` (84 tests) running on SQLite and Postgres in [CI](.github/workflows/tests.yml) |
 
 **Assumptions-** "roughly 200 words" is enforced as 150-250 words per text, counted as runs of non-whitespace (same rule in browser and server). One analysis per submission, generated synchronously; if the AI call fails nothing is saved and the user can retry.
 
@@ -61,6 +61,12 @@ docker run -d --rm --name ta-pg -e POSTGRES_PASSWORD=pg -p 55432:5432 postgres:1
 TEST_DATABASE_URL=postgresql://postgres:pg@localhost:55432/postgres pytest -q
 ```
 
+To check a live deployment end to end (signup/login, real AI submission, 100-word cap, history, Secure cookie, logout):
+
+```bash
+SMOKE_EMAIL=you@example.com SMOKE_PASSWORD=some-password python scripts/smoke.py https://text-analyzer-beige.vercel.app
+```
+
 ---
 
 ## 3. Environment Variables
@@ -76,6 +82,7 @@ All secrets come from the environment; `.env` is git-ignored and [`.env.example`
 | `GROQ_MODEL` | no | Default `openai/gpt-oss-120b` |
 | `COOKIE_SECURE` | prod | `true` behind HTTPS |
 | `SUBMISSIONS_PER_HOUR` | no | Per-user limit, default `10` |
+| `AI_CALLS_PER_DAY` | no | Real AI calls per day across all users, default `300` |
 
 ---
 
@@ -111,6 +118,14 @@ erDiagram
         text analysis_text
         int word_count "1-100"
         varchar model_used
+        varchar input_hash "sha256 of the 10 texts, indexed"
+        bool from_cache "true = reused, no AI call"
+        timestamptz created_at "indexed"
+    }
+    rate_events {
+        int id PK
+        varchar bucket "signup | login_fail_ip | login_fail_email"
+        varchar key "IP or email"
         timestamptz created_at
     }
 ```
@@ -124,10 +139,14 @@ The tables follow the suggested schema. What the constraints add-
 | `CHECK word_count BETWEEN 1 AND 100` on `analyses` | A future code path skipping the 100-word cap |
 | `ON DELETE CASCADE` on every FK | Orphans when a user is deleted |
 | Index on `submissions.user_id`, `created_at` | History query is always "my rows, newest first" |
+| Index on `analyses.input_hash`, `created_at` | Cache lookup and the daily AI-call count stay index scans |
+| Index on `rate_events (bucket, key, created_at)` | Every limit check is one range count |
 
 `analyses` is its own table rather than columns on `submissions` so a re-analysis (another model, a regenerated summary) can be added later by dropping one `UNIQUE`, with no data migration. `word_count` is stored, not computed, so history never re-counts 2,000 words.
 
-The app creates these tables on startup from [`app/models.py`](app/models.py); [`db/schema.sql`](db/schema.sql) is the same schema as plain SQL, and a test fails if the two drift apart.
+`rate_events` stands apart from the other tables on purpose: it is a short-lived counter log (rows older than a day are deleted as new ones arrive), not user data.
+
+The app creates missing tables on startup from [`app/models.py`](app/models.py); [`db/schema.sql`](db/schema.sql) is the current schema as plain SQL, and a test fails if the two drift apart. Changes to existing tables ship as SQL files in [`db/migrations/`](db/migrations) (`002` adds caching and abuse limits; tested by applying it twice to a database built from the first schema and diffing against a fresh one).
 
 ---
 
@@ -137,11 +156,11 @@ Full, runnable docs at `/docs`. Every route lists its error responses there.
 
 | Method | Path | Auth | Success | Errors |
 |---|---|---|---|---|
-| `POST` | `/auth/signup` | - | `201` user + token, sets cookie | `409` email taken, `422` invalid |
-| `POST` | `/auth/login` | - | `200` user + token, sets cookie | `401` wrong email or password, `422` |
+| `POST` | `/auth/signup` | - | `201` user + token, sets cookie | `409` email taken, `422` invalid, `429` too many signups from this IP |
+| `POST` | `/auth/login` | - | `200` user + token, sets cookie | `401` wrong email or password, `422`, `429` too many failed attempts |
 | `POST` | `/auth/logout` | - | `204` clears cookie | - |
 | `GET` | `/auth/me` | yes | `200` current user | `401` |
-| `POST` | `/submissions` | yes | `201` submission with 10 items and analysis | `401`, `422` (names each bad text), `429` rate limit, `502` AI failed |
+| `POST` | `/submissions` | yes | `201` submission with 10 items and analysis | `401`, `422` (names each bad text), `429` per-user limit, `502` AI failed, `503` daily AI budget used up |
 | `GET` | `/submissions?limit=&offset=` | yes | `200` page of summaries, newest first | `401`, `422` |
 | `GET` | `/submissions/{id}` | yes | `200` full submission | `401`, `404` (also for other users' ids) |
 | `GET` | `/health` | - | `200` | - |
@@ -156,19 +175,32 @@ Full, runnable docs at `/docs`. Every route lists its error responses there.
 
 **If the AI is slow or fails-** 20 s timeout per attempt, one retry on timeouts, connection errors, `429` and `5xx`; `4xx` errors are not retried. Any failure returns `502` with a readable reason. The AI call happens before any insert, so a failure leaves no half-saved submission, and the browser keeps the 10 texts (session storage) so the user just presses **Try again**.
 
-**Protecting the key and the endpoint-** the Groq key exists only in the server environment and never reaches the browser. `POST /submissions` requires login, validates before calling the AI (invalid input costs no AI call), caps each text at 5,000 characters, and rate-limits each user to 10 submissions per hour using a count on `submissions`, which works across multiple server instances without Redis.
+**Protecting the key and the submit endpoint-** the Groq key exists only in the server environment and never reaches the browser. Each layer closes the hole the previous one leaves, all in [`app/limits.py`](app/limits.py)-
+
+| Layer | Limit | Closes |
+|---|---|---|
+| Login required | - | Anonymous use of the AI |
+| Validation before the AI call | 10 texts, 150-250 words, 5,000 chars each | Junk or oversized input costing an AI call |
+| Button disabled while a request is in flight | 1 at a time per tab | Double-click double submits |
+| Per user | 10 submissions / hour (`SUBMISSIONS_PER_HOUR`) | One account hammering the AI |
+| Identical texts reuse the stored analysis | 0 AI calls for a repeat | Resubmitting the same texts to burn quota |
+| Signups per IP | 5 / hour | Farming accounts to multiply the per-user limit |
+| Whole service | 300 AI calls / day (`AI_CALLS_PER_DAY`), then `503` | Everything above failing at once: a hard ceiling on what the key can spend |
+| Failed logins per IP and per email | 10 / 15 min, then `429` | Password guessing, including from many IPs at one account |
+
+Counters are database rows, not memory, so they hold across Vercel's many short-lived instances without Redis. *Limit-* the IP comes from `X-Forwarded-For`, which Vercel overwrites; behind a proxy that does not, it could be spoofed. *Not covered-* a determined attacker with many IPs can still open accounts at 5 per IP per hour; the daily cap is what bounds the cost in that case. A CAPTCHA on signup would be the next step.
 
 **Auth and token storage-** passwords are hashed with bcrypt (72-byte limit enforced, since bcrypt silently ignores the rest). Login issues a 24 h HS256 JWT in an `httpOnly`, `SameSite=Lax`, `Secure` (in prod) cookie, so page scripts cannot read it and cross-site form posts do not carry it. A `Bearer` header is also accepted for Swagger and scripts. Unknown email and wrong password take the same time and return the same message, so login cannot be used to discover accounts. Logout clears the cookie; the trade-off of stateless JWTs is that a copied token stays valid until it expires.
 
 **At 1 million users-**
 1) Add Alembic migrations instead of `create_all`.
 2) Move the AI call to a queue (submit returns `202`, the UI polls or streams), so slow model calls stop holding web workers.
-3) Cache analyses by a hash of the 10 texts.
+3) Move rate counters to Redis; at that volume a row per failed login is too much write traffic.
 4) Keyset pagination on `(user_id, created_at)` instead of `OFFSET`.
 5) Partition or archive `submission_items`, which grows 10x faster than `submissions`.
-6) Token revocation (short access token + refresh token table) and login rate limiting.
+6) Token revocation (short access token + refresh token table).
 
-**With another week-** streaming the analysis, login rate limiting, a Playwright test of the browser flow (today it is clicked through by hand), and account deletion.
+**With another week-** streaming the analysis, a CAPTCHA on signup, a Playwright test of the browser flow (today it is clicked through by hand), and account deletion.
 
 ---
 
@@ -182,11 +214,14 @@ app/
   schemas.py       request/response models and validation
   security.py      bcrypt, JWT, current_user dependency
   text.py          word counting and the 100-word cap
+  limits.py        every abuse limit (per user, per IP, daily AI budget)
   llm.py           Groq client (timeout, retry) and offline fake
   routes/          auth.py, submissions.py
   static/          index.html, app.js, style.css, samples.json
-db/schema.sql      schema as plain SQL
-tests/             76 tests: auth, submissions, LLM client, word cap, schema drift
+db/schema.sql      current schema as plain SQL
+db/migrations/     upgrades for existing databases
+scripts/smoke.py   end-to-end check of a live deployment
+tests/             84 tests: auth, limits, cache, submissions, LLM client, word cap, schema drift
 Dockerfile
 ```
 

@@ -125,7 +125,8 @@ def test_rate_limit_per_user(client, analyzer):
         assert submit(client).status_code == 201
     r = submit(client)
     assert r.status_code == 429
-    assert analyzer.calls == 3
+    assert r.headers["Retry-After"]
+    assert analyzer.calls == 1  # the two repeats reused the cached analysis
     client.cookies.clear()
     signup(client, email="other@example.com")
     assert submit(client).status_code == 201
@@ -153,3 +154,40 @@ def test_missing_groq_key_is_502_not_500(client):
     r = submit(client)
     assert r.status_code == 502
     assert "GROQ_API_KEY" in r.json()["detail"]
+
+
+def test_identical_texts_reuse_analysis_without_ai_call(client, analyzer):
+    signup(client)
+    first = submit(client).json()
+    second = submit(client).json()
+    assert analyzer.calls == 1
+    assert first["analysis"]["from_cache"] is False
+    assert second["analysis"]["from_cache"] is True
+    assert second["analysis"]["analysis_text"] == first["analysis"]["analysis_text"]
+    assert second["id"] != first["id"]  # still its own submission in history
+
+
+def test_cache_is_shared_across_users_but_different_texts_miss(client, analyzer):
+    signup(client, email="a@example.com")
+    submit(client)
+    client.cookies.clear()
+    signup(client, email="b@example.com")
+    assert submit(client).json()["analysis"]["from_cache"] is True
+    other = TEN_TEXTS[:9] + [make_text(200, "different")]
+    assert submit(client, other).json()["analysis"]["from_cache"] is False
+    assert analyzer.calls == 2
+
+
+def test_daily_ai_budget_blocks_new_ai_calls_but_not_cached(client, analyzer, monkeypatch):
+    import dataclasses
+
+    from app import limits
+
+    monkeypatch.setattr(limits, "settings", dataclasses.replace(limits.settings, ai_calls_per_day=1))
+    signup(client)
+    assert submit(client).status_code == 201
+    r = submit(client, TEN_TEXTS[:9] + [make_text(200, "new")])
+    assert r.status_code == 503
+    assert "daily" in r.json()["detail"]
+    assert submit(client).status_code == 201  # identical texts: cached, no budget used
+    assert analyzer.calls == 1

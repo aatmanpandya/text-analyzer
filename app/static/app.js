@@ -230,7 +230,8 @@ async function showDetail(id) {
     document.getElementById("d-meta").textContent = `Analysis #${s.id} · ${fmtDate(s.created_at)}`;
     analysis.textContent = s.analysis.analysis_text;
     document.getElementById("d-count").textContent =
-      `${s.analysis.word_count} / 100 words · ${s.analysis.model_used}`;
+      `${s.analysis.word_count} / 100 words · ${s.analysis.model_used}` +
+      (s.analysis.from_cache ? " · reused from an identical earlier submission" : "");
     const items = document.getElementById("d-items");
     for (const item of s.items) {
       const d = document.createElement("details");

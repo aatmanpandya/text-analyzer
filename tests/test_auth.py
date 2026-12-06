@@ -95,3 +95,60 @@ def test_expired_token_is_401(client):
         {"sub": "1", "exp": datetime.now(timezone.utc) - timedelta(minutes=1)}, "test-secret", "HS256"
     )
     assert client.get("/auth/me", headers={"Authorization": f"Bearer {expired}"}).status_code == 401
+
+
+def test_signups_are_limited_per_ip(client, monkeypatch):
+    from app import limits
+
+    monkeypatch.setattr(limits, "SIGNUPS_PER_IP_PER_HOUR", 2)
+    ip = {"X-Forwarded-For": "203.0.113.7"}
+    for i in range(2):
+        assert client.post("/auth/signup", json={"email": f"u{i}@example.com", "password": "password123"}, headers=ip).status_code == 201
+    r = client.post("/auth/signup", json={"email": "u9@example.com", "password": "password123"}, headers=ip)
+    assert r.status_code == 429
+    other_ip = {"X-Forwarded-For": "198.51.100.1"}
+    assert client.post("/auth/signup", json={"email": "u9@example.com", "password": "password123"}, headers=other_ip).status_code == 201
+
+
+def test_duplicate_signups_do_not_use_up_the_ip_limit(client, monkeypatch):
+    from app import limits
+
+    monkeypatch.setattr(limits, "SIGNUPS_PER_IP_PER_HOUR", 2)
+    signup(client)
+    for _ in range(3):
+        assert client.post("/auth/signup", json={"email": "a@example.com", "password": "password123"}).status_code == 409
+    assert client.post("/auth/signup", json={"email": "b@example.com", "password": "password123"}).status_code == 201
+
+
+def test_failed_logins_lock_the_ip(client, monkeypatch):
+    from app import limits
+
+    monkeypatch.setattr(limits, "LOGIN_FAILURES_PER_15_MIN", 3)
+    signup(client)
+    bad = {"email": "a@example.com", "password": "wrongpass1"}
+    for _ in range(3):
+        assert client.post("/auth/login", json=bad).status_code == 401
+    # Even the right password is refused while locked.
+    r = client.post("/auth/login", json={"email": "a@example.com", "password": "password123"})
+    assert r.status_code == 429
+
+
+def test_failed_logins_lock_the_email_across_ips(client, monkeypatch):
+    from app import limits
+
+    monkeypatch.setattr(limits, "LOGIN_FAILURES_PER_15_MIN", 3)
+    signup(client)
+    for i in range(3):
+        r = client.post("/auth/login", json={"email": "a@example.com", "password": "wrongpass1"}, headers={"X-Forwarded-For": f"203.0.113.{i}"})
+        assert r.status_code == 401
+    r = client.post("/auth/login", json={"email": "a@example.com", "password": "password123"}, headers={"X-Forwarded-For": "198.51.100.9"})
+    assert r.status_code == 429
+
+
+def test_successful_logins_do_not_count_as_failures(client, monkeypatch):
+    from app import limits
+
+    monkeypatch.setattr(limits, "LOGIN_FAILURES_PER_15_MIN", 2)
+    signup(client)
+    for _ in range(5):
+        assert client.post("/auth/login", json={"email": "a@example.com", "password": "password123"}).status_code == 200

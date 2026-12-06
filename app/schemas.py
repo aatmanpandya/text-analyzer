@@ -83,6 +83,7 @@ class AnalysisOut(BaseModel):
     analysis_text: str
     word_count: int
     model_used: str
+    from_cache: bool = Field(description="True when an identical earlier submission's analysis was reused (no AI call).")
     created_at: UtcDatetime
 
 
