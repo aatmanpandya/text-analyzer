@@ -33,6 +33,7 @@ def test_submit_returns_analysis_and_saves_everything(client):
         TEN_TEXTS[:9] + [make_text(251)],
         TEN_TEXTS[:9] + [""],
         TEN_TEXTS[:9] + ["x" * 5001],
+        TEN_TEXTS[:9] + [make_text(200, "a\x00")],
         TEN_TEXTS[:9] + [123],
         "not a list",
     ],
@@ -85,7 +86,9 @@ def test_history_is_newest_first_and_paginated(client):
     assert [s["id"] for s in page["items"]] == [ids[1]]
 
 
-@pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1", "limit=abc"])
+@pytest.mark.parametrize(
+    "query", ["limit=0", "limit=101", "offset=-1", "limit=abc", "offset=99999999999999999999"]
+)
 def test_bad_pagination_is_422(client, query):
     signup(client)
     assert client.get(f"/submissions?{query}").status_code == 422
@@ -105,7 +108,7 @@ def test_users_cannot_see_each_others_submissions(client):
     assert client.get("/submissions").json()["total"] == 0
 
 
-@pytest.mark.parametrize("sid", ["999", "abc", "-1"])
+@pytest.mark.parametrize("sid", ["999", "abc", "-1", "0", "1.5", "99999999999999999999"])
 def test_unknown_submission(client, sid):
     signup(client)
     assert client.get(f"/submissions/{sid}").status_code in (404, 422)
@@ -139,3 +142,14 @@ def test_timestamps_are_utc_with_offset(client):
     body = submit(client).json()
     for stamp in (user["created_at"], body["created_at"], body["analysis"]["created_at"]):
         assert stamp.endswith("Z") or stamp.endswith("+00:00")
+
+
+def test_missing_groq_key_is_502_not_500(client):
+    from app.llm import GroqAnalyzer, get_analyzer
+    from app.main import app
+
+    app.dependency_overrides[get_analyzer] = lambda: GroqAnalyzer("", "m")
+    signup(client)
+    r = submit(client)
+    assert r.status_code == 502
+    assert "GROQ_API_KEY" in r.json()["detail"]

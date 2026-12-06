@@ -47,12 +47,12 @@ def build_user_message(texts: list[str]) -> str:
 
 class GroqAnalyzer:
     def __init__(self, api_key: str, model: str, client: httpx.Client | None = None):
-        if not api_key:
-            raise AnalysisError("GROQ_API_KEY is not set")
         self.api_key, self.model = api_key, model
         self.client = client or httpx.Client(timeout=TIMEOUT_SECONDS)
 
     def __call__(self, texts: list[str]) -> Analysis:
+        if not self.api_key:
+            raise AnalysisError("AI service is not configured (GROQ_API_KEY missing)")
         payload = {
             "model": self.model,
             "temperature": 0.4,

@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -13,6 +13,7 @@ from app.security import current_user
 from app.text import count_words
 
 router = APIRouter(prefix="/submissions", tags=["submissions"])
+MAX_INT = 2**31 - 1  # Postgres INTEGER; larger values would crash the query
 NOT_LOGGED_IN = {401: {"model": ErrorOut, "description": "Not logged in"}}
 
 
@@ -68,7 +69,7 @@ def create_submission(
 @router.get("", response_model=SubmissionPage, responses=NOT_LOGGED_IN)
 def list_submissions(
     limit: int = Query(20, ge=1, le=100),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=MAX_INT),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
@@ -91,7 +92,11 @@ def list_submissions(
     response_model=SubmissionOut,
     responses={**NOT_LOGGED_IN, 404: {"model": ErrorOut, "description": "No such submission for this user"}},
 )
-def get_submission(submission_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def get_submission(
+    submission_id: int = Path(ge=1, le=MAX_INT),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
     """One submission with its 10 texts and analysis. Other users' submissions return 404."""
     submission = db.scalar(
         select(Submission)

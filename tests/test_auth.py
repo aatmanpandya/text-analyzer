@@ -29,6 +29,8 @@ def test_signup_duplicate_email_is_409_case_insensitive(client):
         {"email": "not-an-email", "password": "password123"},
         {"email": "a@example.com", "password": "short"},
         {"email": "a@example.com", "password": "x" * 65},
+        {"email": "a@example.com", "password": "🙂" * 19},  # 76 bytes > bcrypt's 72
+        {"email": "a@example.com", "password": "pass\x00word123"},
         {"email": "a@example.com"},
         {},
     ],

@@ -21,6 +21,16 @@ class Credentials(BaseModel):
     def lowercase(cls, v: str) -> str:
         return v.lower()
 
+    @field_validator("password")
+    @classmethod
+    def fits_bcrypt(cls, v: str) -> str:
+        # bcrypt ignores everything past 72 bytes, and emoji take 4 bytes each.
+        if len(v.encode()) > 72:
+            raise ValueError("password is too long (max 72 bytes)")
+        if "\x00" in v:
+            raise ValueError("password contains invalid characters")
+        return v
+
 
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -49,6 +59,9 @@ class SubmissionIn(BaseModel):
         for i, text in enumerate(texts, start=1):
             if len(text) > 5000:
                 problems.append(f"text {i} is longer than 5000 characters")
+                continue
+            if "\x00" in text:  # Postgres TEXT cannot store NUL bytes
+                problems.append(f"text {i} contains invalid characters")
                 continue
             n = count_words(text)
             if not MIN_WORDS <= n <= MAX_WORDS:

@@ -83,7 +83,7 @@ def test_empty_content_raises():
 
 def test_missing_key_raises():
     with pytest.raises(AnalysisError, match="GROQ_API_KEY"):
-        GroqAnalyzer("", "m")
+        GroqAnalyzer("", "m")(TEXTS)
 
 
 def test_user_message_numbers_texts():

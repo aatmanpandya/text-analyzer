@@ -29,3 +29,13 @@ def test_schema_sql_matches_models():
         assert f"CREATE TABLE {table.name}" in sql
         for column in table.columns:
             assert column.name in sql, f"{table.name}.{column.name} missing from schema.sql"
+
+
+def test_sample_texts_pass_validation():
+    """The 'Fill with sample texts' button must always produce a valid submission."""
+    import json
+
+    from app.schemas import SubmissionIn
+
+    samples = json.loads((Path(__file__).parents[1] / "app" / "static" / "samples.json").read_text())
+    SubmissionIn(texts=samples)
