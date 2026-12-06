@@ -24,7 +24,7 @@ A logged-in user submits 10 texts (150-250 words each) and gets back one AI anal
 | Auth | bcrypt + JWT in an `httpOnly` cookie | Stateless, and the token is unreadable from JavaScript |
 | AI | Groq, `llama-3.3-70b-versatile` | Free tier, OpenAI-compatible API, so one `httpx` call and no SDK |
 | UI | One static page, vanilla JS, no build step | 3 files the API serves itself, so one deploy and no CORS |
-| Hosting | Vercel, one Python function (`api/index.py`, `vercel.json`) | Deploys on every push, no idle sleep; Docker image also provided for any other host |
+| Hosting | Vercel (auto-detects the FastAPI `app` in `app/main.py`, no config file) | Deploys on every push, no idle sleep; Docker image also provided for any other host |
 
 Deliberately left out- a frontend framework, Alembic, Redis, a task queue. At this size each one adds a moving part without changing the result; section 6 says when each would come in.
 
@@ -187,8 +187,6 @@ app/
   static/          index.html, app.js, style.css, samples.json
 db/schema.sql      schema as plain SQL
 tests/             76 tests: auth, submissions, LLM client, word cap, schema drift
-api/index.py       Vercel entry point
-vercel.json        routes every path to it, 60 s max duration
 Dockerfile
 ```
 
