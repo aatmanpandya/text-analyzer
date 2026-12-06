@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Text Analyzer</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/new">Text<span>Analyzer</span></a>
+    <nav id="nav" hidden>
+      <a href="#/new" data-nav="new">New analysis</a>
+      <a href="#/history" data-nav="history">History</a>
+      <span class="who" id="who"></span>
+      <button class="link" id="logout" type="button">Log out</button>
+    </nav>
+  </header>
+
+  <main id="view" aria-live="polite">
+    <p class="muted center">Loading…</p>
+  </main>
+
+  <!-- Login / sign up -->
+  <template id="tpl-auth">
+    <section class="auth card">
+      <h1>Ten texts in, one reading out.</h1>
+      <p class="muted">Paste ten pieces of writing and get a single analysis of their themes, tone and takeaways in 100 words or fewer.</p>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" data-mode="login" aria-selected="true">Log in</button>
+        <button type="button" role="tab" data-mode="signup" aria-selected="false">Sign up</button>
+      </div>
+      <form id="auth-form" novalidate>
+        <label>Email <input name="email" type="email" autocomplete="email" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" minlength="8" maxlength="64" required></label>
+        <p class="hint" id="pw-hint" hidden>At least 8 characters.</p>
+        <p class="error" id="auth-error" role="alert" hidden></p>
+        <button class="primary" type="submit">Log in</button>
+      </form>
+    </section>
+  </template>
+
+  <!-- Compose ten texts -->
+  <template id="tpl-new">
+    <section>
+      <div class="page-head">
+        <div>
+          <h1>New analysis</h1>
+          <p class="muted">Ten texts, each 150 to 250 words (about 200).</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="ghost" id="fill">Fill with sample texts</button>
+          <button type="button" class="ghost" id="clear">Clear all</button>
+        </div>
+      </div>
+      <form id="texts-form" novalidate>
+        <div class="grid" id="boxes"></div>
+        <div class="submitbar">
+          <p class="error" id="submit-error" role="alert" hidden></p>
+          <span id="ready-count" class="muted" aria-live="polite">0 of 10 ready</span>
+          <button class="primary" type="submit" id="analyze" disabled>Analyze</button>
+        </div>
+      </form>
+    </section>
+  </template>
+
+  <!-- History list -->
+  <template id="tpl-history">
+    <section>
+      <div class="page-head"><h1>History</h1></div>
+      <ol class="history" id="history-list"></ol>
+      <div class="center" id="history-more"></div>
+    </section>
+  </template>
+
+  <!-- One submission -->
+  <template id="tpl-detail">
+    <section>
+      <a href="#/history" class="back">← History</a>
+      <article class="card result">
+        <p class="eyebrow" id="d-meta"></p>
+        <p class="analysis" id="d-analysis"></p>
+        <p class="muted small" id="d-count"></p>
+      </article>
+      <h2>The ten texts</h2>
+      <div id="d-items"></div>
+    </section>
+  </template>
+</body>
+</html>
