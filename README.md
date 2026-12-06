@@ -6,8 +6,8 @@ A logged-in user submits 10 texts (150-250 words each) and gets back one AI anal
 
 | What | Where |
 |---|---|
-| Live app | _to be added after deploy_ |
-| Swagger / OpenAPI | `/docs` on the live app (raw spec at `/openapi.json`) |
+| Live app | https://text-analyzer-beige.vercel.app |
+| Swagger / OpenAPI | https://text-analyzer-beige.vercel.app/docs (raw spec at `/openapi.json`) |
 | DB schema | [`db/schema.sql`](db/schema.sql) and the ER diagram in section 4 |
 | Tests | `pytest` (76 tests) running on SQLite and Postgres in [CI](.github/workflows/tests.yml) |
 
