@@ -1,0 +1,24 @@
+# Render Blueprint: New > Blueprint > pick this repo. Fill DATABASE_URL and GROQ_API_KEY when asked.
+services:
+  - type: web
+    name: text-analyzer
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: LLM_PROVIDER
+        value: groq
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: SUBMISSIONS_PER_HOUR
+        value: "10"
